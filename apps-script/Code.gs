@@ -143,14 +143,36 @@ var AKTION_SCHEMA = {
 function systemprompt(jetzt) {
   var heute = Utilities.formatDate(jetzt, ZONE, 'yyyy-MM-dd');
   var uhr = Utilities.formatDate(jetzt, ZONE, 'HH:mm');
-  var wt = WOCHENTAGE_LANG[Number(Utilities.formatDate(jetzt, ZONE, 'u'))];
+  var wtNr = Number(Utilities.formatDate(jetzt, ZONE, 'u')); // 1 = Montag ... 7 = Sonntag
+  var wt = WOCHENTAGE_LANG[wtNr];
 
-  // Kalender der nächsten 14 Tage, damit "nächsten Dienstag" sicher stimmt.
+  // Von heute 12:00 UTC aus rechnen: liegt sicher mitten im Berliner Tag,
+  // so verschiebt die Zeitumstellung kein Datum.
+  var mittag = new Date(heute + 'T12:00:00Z');
+  function datumIn(n) {
+    return Utilities.formatDate(new Date(mittag.getTime() + n * 24 * 3600 * 1000), ZONE, 'yyyy-MM-dd');
+  }
+
+  // Kalender der nächsten 14 Tage.
   var tage = [];
   for (var i = 0; i < 15; i++) {
-    var d = new Date(jetzt.getTime() + i * 24 * 3600 * 1000);
     var zusatz = i === 0 ? ' (heute)' : i === 1 ? ' (morgen)' : i === 2 ? ' (übermorgen)' : '';
-    tage.push(WOCHENTAGE_LANG[Number(Utilities.formatDate(d, ZONE, 'u'))] + ' ' + Utilities.formatDate(d, ZONE, 'yyyy-MM-dd') + zusatz);
+    tage.push(WOCHENTAGE_LANG[(wtNr - 1 + i) % 7 + 1] + ' ' + datumIn(i) + zusatz);
+  }
+
+  // Wochentage fertig ausgerechnet, damit Claude nicht selbst zählen muss
+  // (das kleine Modell lag bei "nächsten Dienstag" eine Woche daneben).
+  var wochentage = [];
+  for (var w = 1; w <= 7; w++) {
+    var abstand = ((w - wtNr + 7) % 7) || 7; // ist heute Dienstag: in 7 Tagen
+    var name = WOCHENTAGE_LANG[w];
+    wochentage.push('- "' + name + '", "am ' + name + '", "nächsten ' + name + '" = ' + datumIn(abstand) +
+      '; "übernächsten ' + name + '" = ' + datumIn(abstand + 7));
+  }
+  var montagNaechsteWoche = 8 - wtNr;
+  var naechsteWoche = [];
+  for (var k = 0; k < 7; k++) {
+    naechsteWoche.push(WOCHENTAGE[k + 1] + ' ' + datumIn(montagNaechsteWoche + k));
   }
 
   return [
@@ -161,11 +183,15 @@ function systemprompt(jetzt) {
     'Die nächsten Tage:',
     tage.join('\n'),
     '',
+    'Wochentage, fertig ausgerechnet (immer genau diese Daten verwenden, nie selbst zählen):',
+    wochentage.join('\n'),
+    '- "<Wochentag> nächste Woche" = dieser Tag in der nächsten Kalenderwoche: ' + naechsteWoche.join(', '),
+    '',
     'Regeln:',
     '- Antworte immer über das Werkzeug "aktion".',
     '- termin: nur wenn ein bestimmter Tag erkennbar ist. Fehlt die Uhrzeit, stelle eine rueckfrage, außer der Termin ist klar ganztägig (Geburtstag, Urlaub, Messe, Markttag). Ist nur eine Woche oder ein Monat genannt ("nächste Woche"), frage nach Tag und Uhrzeit.',
     '- Standarddauer 60 Minuten, wenn kein Ende genannt ist.',
-    '- "nächsten Dienstag" heißt der nächste kommende Dienstag laut obiger Liste (ist heute Dienstag: in 7 Tagen). "am Dienstag" ebenso.',
+    '- Wochentage ("nächsten Dienstag", "am Freitag", "übernächsten Montag", "Mittwoch nächste Woche"): das Datum aus der Wochentags-Liste oben übernehmen.',
     '- Zeiten immer als Ortszeit ohne Zeitzonenangabe: YYYY-MM-DDTHH:MM.',
     '- aufgabe: etwas, das Andreas erledigen muss (anrufen, bestellen, reparieren, besorgen), ohne festen Termin. Nenne faellig nur, wenn ein Tag genannt ist.',
     '- notiz: alles andere (Ideen, Beobachtungen, Infos, Zahlen).',
