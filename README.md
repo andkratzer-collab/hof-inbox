@@ -1,0 +1,64 @@
+# Hof-Inbox
+
+Unterwegs sprechen, tippen oder einen Zettel fotografieren: Die App schickt es an
+Claude, und daraus wird ein Termin im Google Kalender, eine Aufgabe in Google Tasks
+oder eine Notiz im Drive-Ordner "Hof-Inbox". Jede Aktion lässt sich rückgängig machen.
+
+App: https://andkratzer-collab.github.io/hof-inbox/
+
+Aufbau: Handy-App (diese Seite, GitHub Pages) -> Google Apps Script (`apps-script/Code.gs`)
+-> Claude erkennt, was gemeint ist -> das Script trägt ein. Kein eigener Server, kein Abo.
+
+## Einrichtung (einmalig, ca. 15 Minuten)
+
+**Der API-Schlüssel kommt nur in die Script Properties: nie in den Chat, ins Repo oder in die App.**
+
+1. **API-Schlüssel:** console.anthropic.com -> API Keys -> neuen Schlüssel "hof-inbox" anlegen.
+   Unter Limits ein Monatslimit setzen (z. B. 5 EUR).
+2. **Apps-Script-Projekt:** script.google.com -> Neues Projekt -> Namen "Hof-Inbox" geben.
+   Den Inhalt von `apps-script/Code.gs` komplett in die Datei `Code.gs` einfügen (vorhandenen Text ersetzen), speichern.
+3. **Tasks einschalten:** Links bei "Dienste" auf das Plus -> "Google Tasks API" -> Hinzufügen.
+4. **Einrichten ausführen:** Oben in der Funktionsauswahl `einrichten` wählen -> Ausführen.
+   Google fragt nach Berechtigungen (Kalender, Tasks, Drive, Tabellen, externe Verbindung): bestätigen.
+   Das legt den Ordner "Hof-Inbox", die Tabelle "Hof-Inbox Log" und das App-Token an.
+   Im Ausführungsprotokoll unten steht das Token.
+5. **API-Schlüssel eintragen:** Zahnrad links (Projekteinstellungen) -> ganz unten "Script-Properties"
+   -> Property hinzufügen: Name `ANTHROPIC_API_KEY`, Wert = der Schlüssel. Speichern.
+6. **Bereitstellen:** Oben rechts "Bereitstellen" -> "Neue Bereitstellung" -> Typ "Web-App".
+   Ausführen als: **Ich**. Zugriff: **Jeder**. Bereitstellen -> die Web-App-URL (endet auf `/exec`) kopieren.
+7. **Handy:** Die App-Adresse oben öffnen. Android/Chrome: Menü -> "Zum Startbildschirm hinzufügen".
+   iPhone/Safari: Teilen -> "Zum Home-Bildschirm".
+8. **App verbinden:** Zahnrad in der App -> Web-App-URL und Token eintragen -> "Verbindung testen" -> Speichern.
+
+Am PC kann man URL und Token auch per Mail oder Notiz ans Handy schicken und dort hineinkopieren.
+
+## Wichtig bei Änderungen
+
+Nach jeder Änderung an `Code.gs`: Bereitstellen -> Bereitstellungen verwalten -> Stift -> Version "Neue Version"
+-> Bereitstellen. Sonst läuft weiter der alte Code. Die URL bleibt dabei gleich.
+
+## Einstellungen (Script Properties)
+
+| Name | Bedeutung |
+|---|---|
+| `ANTHROPIC_API_KEY` | Schlüssel von console.anthropic.com |
+| `APP_TOKEN` | Geheimnis, das auch in der App steht (legt `einrichten` an) |
+| `MODEL` | Standard `claude-haiku-5-5`; genauer, aber teurer: `claude-sonnet-5-5` |
+| `DRIVE_FOLDER_ID` | Ordner für Notizen (legt `einrichten` an) |
+| `LOG_SHEET_ID` | Log-Tabelle (legt `einrichten` an) |
+| `CALENDAR_ID` | optional, sonst Standardkalender |
+
+## Prüfen
+
+- Im Editor `testFaelle` ausführen: zeigt, wie Claude fünf Beispielsätze mit festem Datum
+  (Do 10.12.2026) einordnet. Legt nichts an.
+- Jede Anfrage steht als Zeile in "Hof-Inbox Log" (ohne Schlüssel, Token und Bilder).
+
+## Gut zu wissen
+
+- Ohne Netz wartet die Nachricht in der App und geht beim nächsten Öffnen mit Netz raus.
+  "Morgen" bezieht sich dann auf den Zeitpunkt, an dem du es gesagt hast.
+- Rückgängig geht nur für Einträge, die die Hof-Inbox selbst angelegt hat.
+- Sprechen nutzt die Spracherkennung des Browsers (Chrome auf Android). Geht sie nicht,
+  das Mikrofon der Handy-Tastatur verwenden.
+- Notizen landen als Markdown-Dateien im Drive-Ordner "Hof-Inbox"; das Abend-Review kann sie später in den Vault holen.

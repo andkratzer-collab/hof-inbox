@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4d2b">
+  <title>Hof-Inbox</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Hof-Inbox</h1>
+    <button id="btn-einstellungen" class="icon" aria-label="Einstellungen">
+      <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <p id="warteschlange" class="hinweis warten" hidden></p>
+
+    <section id="ergebnis" class="ergebnis" hidden aria-live="polite">
+      <p id="ergebnis-text"></p>
+      <button id="btn-undo" class="zweit">Rückgängig</button>
+    </section>
+
+    <section id="rueckfrage" class="rueckfrage" hidden aria-live="polite">
+      <p class="klein">Rückfrage</p>
+      <p id="rueckfrage-text"></p>
+      <button id="btn-rueckfrage-weg" class="link">Abbrechen</button>
+    </section>
+
+    <p id="meldung" class="hinweis" hidden role="status"></p>
+
+    <label for="eingabe" class="unsichtbar">Nachricht</label>
+    <textarea id="eingabe" rows="4" placeholder="z. B. Termin morgen um 9 Zahnarzt"></textarea>
+
+    <div id="foto-vorschau" class="foto" hidden>
+      <img id="foto-bild" alt="Foto-Vorschau">
+      <button id="btn-foto-weg" class="zweit">Foto entfernen</button>
+    </div>
+
+    <div class="knoepfe">
+      <button id="btn-sprechen" class="zweit">Sprechen</button>
+      <button id="btn-foto" class="zweit">Foto</button>
+    </div>
+    <button id="btn-senden" class="haupt">Senden</button>
+    <input id="foto-input" type="file" accept="image/*" capture="environment" hidden>
+
+    <section class="verlauf">
+      <h2>Zuletzt</h2>
+      <ul id="verlauf"></ul>
+    </section>
+  </main>
+
+  <dialog id="dlg-einstellungen">
+    <form method="dialog" id="form-einstellungen">
+      <h2>Einstellungen</h2>
+      <label for="cfg-url">Adresse der Web-App (Apps Script)</label>
+      <input id="cfg-url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+      <label for="cfg-token">App-Token</label>
+      <input id="cfg-token" type="password" autocomplete="off">
+      <p id="cfg-meldung" class="klein"></p>
+      <div class="knoepfe">
+        <button type="button" id="btn-testen" class="zweit">Verbindung testen</button>
+        <button type="submit" id="btn-speichern" class="haupt">Speichern</button>
+      </div>
+      <button type="button" id="btn-schliessen" class="link">Schließen</button>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
