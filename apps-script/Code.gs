@@ -2,7 +2,11 @@
  * Hof-Inbox – Backend (Google Apps Script)
  *
  * Nimmt Text/Foto von der Handy-App entgegen, lässt Claude erkennen, was
- * gemeint ist (Termin, Aufgabe, Notiz oder Rückfrage) und führt es aus.
+ * gemeint ist (Termin, Aufgabe, Notiz, E-Mail oder Rückfrage) und führt es aus.
+ *
+ * E-Mails: Ist der einzige Empfänger eine eigene Adresse (EIGENE_ADRESSEN),
+ * geht die Mail sofort raus. Alles andere wird nur als Gmail-Entwurf
+ * angelegt. Das entscheidet dieses Script, nicht Claude.
  *
  * Einstellungen stehen in den Script Properties (Projekteinstellungen),
  * nie im Code:
@@ -12,6 +16,9 @@
  *   DRIVE_FOLDER_ID    – Ordner "Hof-Inbox" für Notizen
  *   LOG_SHEET_ID       – Tabelle "Hof-Inbox Log"
  *   CALENDAR_ID        – optional, sonst Standardkalender
+ *   EIGENE_ADRESSEN    – eigene Mailadressen, durch Komma getrennt; nur an
+ *                        diese wird sofort gesendet (einrichten() trägt das
+ *                        eigene Konto ein)
  *
  * Erstmalig: Funktion einrichten() einmal ausführen. Sie legt Ordner,
  * Log-Tabelle und Token an und trägt sie in die Properties ein.
@@ -95,10 +102,15 @@ function erstellen(body) {
   var ergebnis;
   if (akt.typ === 'termin') ergebnis = terminAnlegen(akt, eingabe);
   else if (akt.typ === 'aufgabe') ergebnis = aufgabeAnlegen(akt, eingabe);
+  else if (akt.typ === 'email') ergebnis = emailAnlegen(akt);
   else ergebnis = notizAnlegen(akt, eingabe, bild, jetzt);
 
-  loggen([eingabe, !!bild, akt.typ, akt.titel, ergebnis.wann || '', ergebnis.id, 'ok', modell]);
-  return { ok: true, typ: akt.typ, text: ergebnis.text, undo: { typ: akt.typ, id: ergebnis.id } };
+  // Gesendete Mails lassen sich nicht zurückholen: Status "gesendet", kein Rückgängig.
+  var status = ergebnis.gesendet ? 'gesendet' : 'ok';
+  loggen([eingabe, !!bild, akt.typ, akt.titel, ergebnis.wann || '', ergebnis.id, status, modell]);
+  var res = { ok: true, typ: akt.typ, text: ergebnis.text };
+  if (!ergebnis.gesendet) res.undo = { typ: akt.typ, id: ergebnis.id };
+  return res;
 }
 
 function gueltigesBild(img) {
@@ -126,7 +138,7 @@ function bezugszeit(erfasst) {
 var AKTION_SCHEMA = {
   type: 'object',
   properties: {
-    typ: { type: 'string', enum: ['termin', 'aufgabe', 'notiz', 'rueckfrage'] },
+    typ: { type: 'string', enum: ['termin', 'aufgabe', 'notiz', 'email', 'rueckfrage'] },
     titel: { type: 'string', description: 'Kurzer Titel, z. B. "Zahnarzt" oder "Ziegenaus anrufen"' },
     start: { type: 'string', description: 'Nur bei termin. Ortszeit Europe/Berlin: YYYY-MM-DDTHH:MM, bei ganztags YYYY-MM-DD' },
     ende: { type: 'string', description: 'Nur bei termin. Ortszeit Europe/Berlin: YYYY-MM-DDTHH:MM, bei ganztags YYYY-MM-DD (letzter Tag)' },
@@ -135,7 +147,12 @@ var AKTION_SCHEMA = {
     ort: { type: 'string' },
     beschreibung: { type: 'string', description: 'Zusätzliche Einzelheiten, z. B. vom Foto gelesen' },
     kategorie: { type: 'string', enum: KATEGORIEN },
-    frage: { type: 'string', description: 'Nur bei rueckfrage: eine kurze, konkrete Frage' }
+    frage: { type: 'string', description: 'Nur bei rueckfrage: eine kurze, konkrete Frage' },
+    an_mich: { type: 'boolean', description: 'Nur bei email: true, wenn die Mail an Andreas selbst gehen soll ("Mail an mich", "schick mir")' },
+    empfaenger: { type: 'string', description: 'Nur bei email an andere: Name der Person oder Firma, so wie Andreas sie nennt, z. B. "Max Huber" oder "Ziegenaus"' },
+    empfaenger_adresse: { type: 'string', description: 'Nur bei email: Mailadresse, wenn Andreas sie ausdrücklich nennt. Nie erfinden.' },
+    betreff: { type: 'string', description: 'Nur bei email: kurzer Betreff' },
+    mailtext: { type: 'string', description: 'Nur bei email: fertiger Mailtext mit Anrede und Gruß' }
   },
   required: ['typ', 'titel']
 };
@@ -176,7 +193,7 @@ function systemprompt(jetzt) {
   }
 
   return [
-    'Du sortierst kurze Nachrichten von Andreas Kratzer in seinen Kalender, seine Aufgaben oder seine Notizen.',
+    'Du sortierst kurze Nachrichten von Andreas Kratzer in seinen Kalender, seine Aufgaben, seine Notizen oder seine E-Mails.',
     'Andreas ist Landwirt in Gablingen bei Augsburg: Hühnerhof und Eier, Hofladen, Pferdepension, Wald und Brennholz, Ökopunkte (Ökokonto), Beratung als SAK Agrar, Ehrenamt in der Kirche St. Martin. Er schreibt oder spricht knapp, oft umgangssprachlich oder in Dialekt; Spracherkennung kann Wörter verfälschen.',
     '',
     'Jetzt ist ' + wt + ', ' + heute + ', ' + uhr + ' Uhr (Europe/Berlin).',
@@ -194,6 +211,9 @@ function systemprompt(jetzt) {
     '- Wochentage ("nächsten Dienstag", "am Freitag", "übernächsten Montag", "Mittwoch nächste Woche"): das Datum aus der Wochentags-Liste oben übernehmen.',
     '- Zeiten immer als Ortszeit ohne Zeitzonenangabe: YYYY-MM-DDTHH:MM.',
     '- aufgabe: etwas, das Andreas erledigen muss (anrufen, bestellen, reparieren, besorgen), ohne festen Termin. Nenne faellig nur, wenn ein Tag genannt ist.',
+    '- email: nur wenn Andreas ausdrücklich eine Mail will ("schreib dem Max eine Mail", "Mail an Ziegenaus", "Mail an mich", "schick mir per Mail"). "Erinner mich", "denk dran" oder "anrufen" ist eine aufgabe, keine email.',
+    '- email an Andreas selbst: an_mich = true, betreff kurz, mailtext = der Inhalt sachlich und vollständig, ohne Anrede und Gruß.',
+    '- email an andere: empfaenger = Name, wie Andreas ihn nennt; empfaenger_adresse nur, wenn er die Adresse ausdrücklich sagt. mailtext höflich und knapp, mit Anrede und Gruß "Viele Grüße\\nAndreas Kratzer". Duzen nur, wenn Andreas duzt oder "per du" sagt, sonst siezen. Nur schreiben, was Andreas gesagt hat: keine Preise, Mengen, Termine oder Zusagen erfinden. Steht die Anrede nicht fest (Herr/Frau unklar), "Hallo <Vorname Nachname>," verwenden.',
     '- notiz: alles andere (Ideen, Beobachtungen, Infos, Zahlen).',
     '- rueckfrage: nur wenn wirklich nicht klar ist, was gemeint ist oder wann. Eine kurze, konkrete Frage.',
     '- Bei Fotos von Terminzetteln: Datum, Uhrzeit, Praxis/Ort auslesen und als termin anlegen. Bei anderen Fotos: in beschreibung festhalten, was darauf steht.',
@@ -249,7 +269,7 @@ function interpretieren(text, bild, kontext, jetzt, modell) {
   if (!block) throw fehler('Claude hat keine verwertbare Antwort gegeben. Bitte nochmal senden.');
 
   var akt = block.input || {};
-  if (['termin', 'aufgabe', 'notiz', 'rueckfrage'].indexOf(akt.typ) < 0) akt.typ = 'notiz';
+  if (['termin', 'aufgabe', 'notiz', 'email', 'rueckfrage'].indexOf(akt.typ) < 0) akt.typ = 'notiz';
   akt.titel = String(akt.titel || 'Ohne Titel').substring(0, 200);
   if (KATEGORIEN.indexOf(akt.kategorie) < 0) akt.kategorie = 'sonstiges';
   return akt;
@@ -383,12 +403,112 @@ function notizAnlegen(akt, eingabe, bild, jetzt) {
 }
 
 // ---------------------------------------------------------------------------
+// E-Mail
+// ---------------------------------------------------------------------------
+
+/** Eigene Adressen aus EIGENE_ADRESSEN, klein geschrieben. Leer = nie sofort senden. */
+function eigeneAdressen() {
+  var roh = PropertiesService.getScriptProperties().getProperty('EIGENE_ADRESSEN') || '';
+  return roh.split(',').map(function (a) { return a.trim().toLowerCase(); }).filter(function (a) { return a; });
+}
+
+function adresseGueltig(a) {
+  return /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test(String(a || '').trim());
+}
+
+/**
+ * Die Sicherheitsregel: Sofort senden nur, wenn genau ein Empfänger da ist
+ * und er exakt auf der Liste der eigenen Adressen steht.
+ */
+function darfSofortSenden(empfaengerListe, eigene) {
+  if (!empfaengerListe || empfaengerListe.length !== 1) return false;
+  var a = String(empfaengerListe[0] || '').trim().toLowerCase();
+  return !!a && adresseGueltig(a) && eigene.indexOf(a) >= 0;
+}
+
+/** "Max Huber <max@firma.de>, b@x.de" -> [{name, adresse}] */
+function adressenZerlegen(kopf) {
+  var liste = [];
+  String(kopf || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).forEach(function (teil) {
+    var m = teil.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+    var name = m ? m[1].trim() : '';
+    var adresse = (m ? m[2] : teil).trim().toLowerCase();
+    if (adresseGueltig(adresse)) liste.push({ name: name, adresse: adresse });
+  });
+  return liste;
+}
+
+/** Passen alle Wörter des Namens zu Anzeigename oder Adresse? */
+function namePasst(suchname, kontakt) {
+  var woerter = String(suchname || '').toLowerCase().split(/[^a-z0-9äöüß]+/).filter(function (w) { return w.length >= 2; });
+  if (!woerter.length) return false;
+  var heuhaufen = (kontakt.name + ' ' + kontakt.adresse).toLowerCase();
+  return woerter.every(function (w) { return heuhaufen.indexOf(w) >= 0; });
+}
+
+/**
+ * Sucht die Adresse zu einem Namen in den Mails der letzten Jahre.
+ * Liefert { adresse } bei genau einem Treffer, sonst { kandidaten: [...] }.
+ */
+function empfaengerFinden(name, eigene) {
+  var woerter = String(name || '').split(/\s+/).filter(function (w) { return w.replace(/[^\wäöüß]/gi, '').length >= 2; });
+  if (!woerter.length) return { kandidaten: [] };
+  var such = woerter.map(function (w) { return '"' + w.replace(/"/g, '') + '"'; }).join(' ');
+  var faeden = GmailApp.search('(from:(' + such + ') OR to:(' + such + ')) newer_than:3y', 0, 30);
+  var gefunden = {};
+  faeden.forEach(function (f) {
+    f.getMessages().forEach(function (m) {
+      adressenZerlegen(m.getFrom() + ',' + m.getTo() + ',' + m.getCc()).forEach(function (k) {
+        if (eigene.indexOf(k.adresse) >= 0) return;
+        if (namePasst(name, k)) gefunden[k.adresse] = true;
+      });
+    });
+  });
+  var liste = Object.keys(gefunden);
+  return liste.length === 1 ? { adresse: liste[0] } : { kandidaten: liste };
+}
+
+function emailAnlegen(akt) {
+  var eigene = eigeneAdressen();
+  var betreff = String(akt.betreff || akt.titel || 'Ohne Betreff').substring(0, 200);
+  var text = String(akt.mailtext || akt.beschreibung || akt.titel || '');
+  var an = '';
+  var hinweis = '';
+
+  if (akt.an_mich) {
+    if (!eigene.length) throw fehler('Keine eigene Adresse hinterlegt (EIGENE_ADRESSEN). Bitte einrichten() ausführen.');
+    an = eigene[0];
+  } else if (adresseGueltig(akt.empfaenger_adresse)) {
+    an = String(akt.empfaenger_adresse).trim().toLowerCase();
+  } else if (akt.empfaenger) {
+    var treffer = empfaengerFinden(akt.empfaenger, eigene);
+    if (treffer.adresse) an = treffer.adresse;
+    else if (treffer.kandidaten.length) hinweis = ' Mehrere Adressen gefunden (' + treffer.kandidaten.slice(0, 3).join(', ') + '), bitte Empfänger eintragen.';
+    else hinweis = ' Keine Adresse für "' + akt.empfaenger + '" gefunden, bitte Empfänger eintragen.';
+  } else {
+    hinweis = ' Empfänger bitte eintragen.';
+  }
+
+  var entwurf = GmailApp.createDraft(an, betreff, text);
+
+  if (darfSofortSenden([an], eigene)) {
+    var nachricht = entwurf.send();
+    return { id: nachricht.getId(), gesendet: true, wann: '', text: 'Gesendet an dich: ' + betreff };
+  }
+  return {
+    id: entwurf.getId(),
+    wann: '',
+    text: 'Mail-Entwurf in Gmail: ' + betreff + (an ? ' (an ' + an + ')' : '') + '.' + hinweis
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Rückgängig
 // ---------------------------------------------------------------------------
 
 function rueckgaengig(body) {
   var typ = body.typ, id = String(body.id || '');
-  if (!id || ['termin', 'aufgabe', 'notiz'].indexOf(typ) < 0) throw fehler('Rückgängig nicht möglich: Angaben fehlen.');
+  if (!id || ['termin', 'aufgabe', 'notiz', 'email'].indexOf(typ) < 0) throw fehler('Rückgängig nicht möglich: Angaben fehlen.');
 
   // Nur rückgängig machen, was die Hof-Inbox selbst angelegt hat (steht im Log).
   var zeile = logZeileFinden(typ, id);
@@ -399,6 +519,9 @@ function rueckgaengig(body) {
     if (ev) ev.deleteEvent();
   } else if (typ === 'aufgabe') {
     try { Tasks.Tasks.remove('@default', id); } catch (err) { /* schon gelöscht */ }
+  } else if (typ === 'email') {
+    // Nur Entwürfe: gesendete Mails stehen mit Status "gesendet" im Log und kommen hier nie an.
+    try { GmailApp.getDraft(id).deleteDraft(); } catch (err) { /* schon gelöscht oder gesendet */ }
   } else {
     var ordnerId = PropertiesService.getScriptProperties().getProperty('DRIVE_FOLDER_ID');
     id.split(',').forEach(function (fid) {
@@ -480,16 +603,33 @@ function einrichten() {
     props.setProperty('APP_TOKEN', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   }
   if (!props.getProperty('MODEL')) props.setProperty('MODEL', STANDARD_MODELL);
+  if (!props.getProperty('EIGENE_ADRESSEN')) props.setProperty('EIGENE_ADRESSEN', Session.getEffectiveUser().getEmail());
 
-  // Berechtigungen für Kalender und Aufgaben gleich mit abfragen lassen.
+  // Berechtigungen für Kalender, Aufgaben und Gmail gleich mit abfragen lassen.
   CalendarApp.getDefaultCalendar().getName();
   Tasks.Tasklists.list({ maxResults: 1 });
+  GmailApp.getDrafts();
 
   console.log('Fertig eingerichtet.');
   console.log('Notiz-Ordner: https://drive.google.com/drive/folders/' + props.getProperty('DRIVE_FOLDER_ID'));
   console.log('Log-Tabelle: https://docs.google.com/spreadsheets/d/' + props.getProperty('LOG_SHEET_ID'));
+  console.log('Mails gehen sofort raus nur an: ' + props.getProperty('EIGENE_ADRESSEN') + ' (alles andere wird Entwurf)');
   console.log('App-Token (in der App unter Einstellungen eintragen): ' + props.getProperty('APP_TOKEN'));
   console.log(props.getProperty('ANTHROPIC_API_KEY') ? 'API-Schlüssel ist eingetragen.' : 'NOCH OFFEN: ANTHROPIC_API_KEY in den Script Properties eintragen.');
+}
+
+/**
+ * Zeigt, welche Adresse die Hof-Inbox zu einem Namen finden würde und ob sie
+ * sofort senden würde. Sendet und speichert nichts. Namen unten anpassen.
+ */
+function testEmpfaenger() {
+  var eigene = eigeneAdressen();
+  console.log('Eigene Adressen (sofort senden): ' + (eigene.join(', ') || '(keine)'));
+  ['Ziegenaus', 'Max'].forEach(function (name) {
+    var t = empfaengerFinden(name, eigene);
+    console.log(name + ' -> ' + (t.adresse || ('kein eindeutiger Treffer: ' + (t.kandidaten.join(', ') || '-'))) +
+      ' | sofort senden: ' + (t.adresse ? darfSofortSenden([t.adresse], eigene) : false));
+  });
 }
 
 /** Testfälle mit festem "heute" (Do 10.12.2026, 8:00). Legt nichts an, zeigt nur Claudes Einordnung. */
@@ -501,7 +641,9 @@ function testFaelle() {
     'nächsten Dienstag 14 Uhr Tierarzt Pferde',
     'Zahnarzt nächste Woche',
     'Ziegenaus anrufen wegen Futter',
-    'Idee: Hofarchitekten als Dienstleistung für SAK'
+    'Idee: Hofarchitekten als Dienstleistung für SAK',
+    'Mail an mich: Angebot von Max wegen Eier nochmal anschauen',
+    'Schreib dem Ziegenaus eine Mail, dass wir nächste Woche zwei Tonnen Legehennenfutter brauchen'
   ].forEach(function (t) {
     var akt = interpretieren(t, null, null, heute, modell);
     console.log(t + '\n  -> ' + JSON.stringify(akt));

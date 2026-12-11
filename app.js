@@ -262,7 +262,7 @@ async function senden() {
   } catch (e) {
     setzeBeschaeftigt(false);
     if (e instanceof KeineAntwort) {
-      meldung('Keine Antwort nach einer Minute. Bitte im Kalender bzw. in den Aufgaben nachsehen, bevor du nochmal sendest.', 'fehler');
+      meldung('Keine Antwort nach einer Minute. Bitte im Kalender, in den Aufgaben bzw. in Gmail nachsehen, bevor du nochmal sendest.', 'fehler');
     } else {
       parken(eintrag);
     }

@@ -1,8 +1,9 @@
 # Hof-Inbox
 
 Unterwegs sprechen, tippen oder einen Zettel fotografieren: Die App schickt es an
-Claude, und daraus wird ein Termin im Google Kalender, eine Aufgabe in Google Tasks
-oder eine Notiz im Drive-Ordner "Hof-Inbox". Jede Aktion lässt sich rückgängig machen.
+Claude, und daraus wird ein Termin im Google Kalender, eine Aufgabe in Google Tasks,
+eine Notiz im Drive-Ordner "Hof-Inbox" oder eine E-Mail. Jede Aktion lässt sich rückgängig
+machen, außer einer schon gesendeten Mail an dich selbst.
 
 App: https://andkratzer-collab.github.io/hof-inbox/
 
@@ -19,7 +20,7 @@ Aufbau: Handy-App (diese Seite, GitHub Pages) -> Google Apps Script (`apps-scrip
    Den Inhalt von `apps-script/Code.gs` komplett in die Datei `Code.gs` einfügen (vorhandenen Text ersetzen), speichern.
 3. **Tasks einschalten:** Links bei "Dienste" auf das Plus -> "Google Tasks API" -> Hinzufügen.
 4. **Einrichten ausführen:** Oben in der Funktionsauswahl `einrichten` wählen -> Ausführen.
-   Google fragt nach Berechtigungen (Kalender, Tasks, Drive, Tabellen, externe Verbindung): bestätigen.
+   Google fragt nach Berechtigungen (Kalender, Tasks, Drive, Tabellen, Gmail, externe Verbindung): bestätigen.
    Das legt den Ordner "Hof-Inbox", die Tabelle "Hof-Inbox Log" und das App-Token an.
    Im Ausführungsprotokoll unten steht das Token.
 5. **API-Schlüssel eintragen:** Zahnrad links (Projekteinstellungen) -> ganz unten "Script-Properties"
@@ -37,6 +38,9 @@ Am PC kann man URL und Token auch per Mail oder Notiz ans Handy schicken und dor
 Nach jeder Änderung an `Code.gs`: Bereitstellen -> Bereitstellungen verwalten -> Stift -> Version "Neue Version"
 -> Bereitstellen. Sonst läuft weiter der alte Code. Die URL bleibt dabei gleich.
 
+Kommen neue Google-Dienste dazu (z. B. Gmail für die E-Mail-Funktion): vorher einmal `einrichten`
+im Editor ausführen und die neuen Berechtigungen bestätigen.
+
 ## Einstellungen (Script Properties)
 
 | Name | Bedeutung |
@@ -47,10 +51,13 @@ Nach jeder Änderung an `Code.gs`: Bereitstellen -> Bereitstellungen verwalten -
 | `DRIVE_FOLDER_ID` | Ordner für Notizen (legt `einrichten` an) |
 | `LOG_SHEET_ID` | Log-Tabelle (legt `einrichten` an) |
 | `CALENDAR_ID` | optional, sonst Standardkalender |
+| `EIGENE_ADRESSEN` | eigene Mailadressen, durch Komma getrennt. Nur an diese geht eine Mail sofort raus (legt `einrichten` mit dem eigenen Konto an, weitere von Hand ergänzen) |
 
 ## Prüfen
 
-- Im Editor `testFaelle` ausführen: zeigt, wie Claude fünf Beispielsätze mit festem Datum
+- Im Editor `testEmpfaenger` ausführen: zeigt, welche Adresse zu einem Namen gefunden würde
+  und ob sofort gesendet würde. Sendet nichts.
+- Im Editor `testFaelle` ausführen: zeigt, wie Claude sieben Beispielsätze mit festem Datum
   (Do 10.12.2026) einordnet. Legt nichts an.
 - Jede Anfrage steht als Zeile in "Hof-Inbox Log" (ohne Schlüssel, Token und Bilder).
 
@@ -61,4 +68,9 @@ Nach jeder Änderung an `Code.gs`: Bereitstellen -> Bereitstellungen verwalten -
 - Rückgängig geht nur für Einträge, die die Hof-Inbox selbst angelegt hat.
 - Sprechen nutzt die Spracherkennung des Browsers (Chrome auf Android). Geht sie nicht,
   das Mikrofon der Handy-Tastatur verwenden.
+- **E-Mails:** "Schreib dem Ziegenaus eine Mail, dass ..." legt einen Entwurf in Gmail an
+  (Entwürfe-Ordner), den du prüfst und selbst abschickst. Die Adresse sucht das Script in
+  deinen bisherigen Mails; ist sie nicht eindeutig, bleibt das Empfängerfeld leer.
+  "Mail an mich: ..." geht sofort raus. Ob gesendet wird, entscheidet das Script: nur wenn der
+  einzige Empfänger genau auf `EIGENE_ADRESSEN` steht. Gesendete Mails lassen sich nicht zurückholen.
 - Notizen landen als Markdown-Dateien im Drive-Ordner "Hof-Inbox"; das Abend-Review kann sie später in den Vault holen.
