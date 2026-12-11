@@ -67,7 +67,7 @@ im Editor ausführen und die neuen Berechtigungen bestätigen.
 - Ohne Netz wartet die Nachricht in der App und geht beim nächsten Öffnen mit Netz raus.
   "Morgen" bezieht sich dann auf den Zeitpunkt, an dem du es gesagt hast.
 - Rückgängig geht nur für Einträge, die die Hof-Inbox selbst angelegt hat.
-- Sprechen nutzt die Spracherkennung des Browsers (Chrome auf Android). Geht sie nicht,
+- Sprechen: Knopf "Halten und sprechen" gedrückt halten, solange du sprichst. Nutzt die Spracherkennung des Browsers (Chrome auf Android). Geht sie nicht,
   das Mikrofon der Handy-Tastatur verwenden.
 - **E-Mails:** "Schreib dem Ziegenaus eine Mail, dass ..." legt einen Entwurf in Gmail an
   (Entwürfe-Ordner), den du prüfst und selbst abschickst. Die Adresse sucht das Script in

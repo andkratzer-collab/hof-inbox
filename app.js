@@ -327,20 +327,29 @@ async function rueckgaengig(undo, knopf) {
 }
 
 // ---------------------------------------------------------------------------
-// Sprechen (Web Speech API)
+// Sprechen (Web Speech API) – gedrückt halten zum Sprechen
+// Solange der Knopf gehalten wird, läuft die Erkennung. Beendet der Browser
+// sie von selbst (Sprechpause), wird sie sofort neu gestartet und der
+// bisher erkannte Text bleibt stehen. Loslassen beendet die Aufnahme.
 // ---------------------------------------------------------------------------
 const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition;
 let erkennung = null;
+let gehalten = false;
+let gedruecktSeit = 0;
+let sprechBasis = '';   // Text vor und aus abgeschlossenen Abschnitten
+let abschnitt = '';     // Text des laufenden Abschnitts
 
-function sprechen() {
-  if (!Erkennung) {
-    meldung('Spracherkennung geht in diesem Browser nicht. Tipp ins Textfeld und nutze das Mikrofon auf der Handy-Tastatur.');
-    el.eingabe.focus();
-    return;
-  }
-  if (erkennung) { erkennung.stop(); return; }
+function sprechKnopf(aktiv) {
+  el.sprechen.textContent = aktiv ? 'Spricht ... loslassen' : 'Halten und sprechen';
+  el.sprechen.classList.toggle('aktiv', aktiv);
+}
 
-  const basis = el.eingabe.value.trim() ? el.eingabe.value.trim() + ' ' : '';
+function abschnittUebernehmen() {
+  if (abschnitt.trim()) sprechBasis = (sprechBasis + ' ' + abschnitt.trim()).trim();
+  abschnitt = '';
+}
+
+function erkennungStarten() {
   erkennung = new Erkennung();
   erkennung.lang = 'de-DE';
   erkennung.interimResults = true;
@@ -348,22 +357,57 @@ function sprechen() {
   erkennung.onresult = (ev) => {
     let t = '';
     for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript;
-    el.eingabe.value = basis + t;
+    abschnitt = t;
+    el.eingabe.value = (sprechBasis + ' ' + abschnitt).trim();
   };
   erkennung.onerror = (ev) => {
-    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') meldung('Das Mikrofon ist nicht erlaubt. Bitte in den Browser-Einstellungen freigeben.', 'fehler');
-    else if (ev.error === 'network') meldung('Spracherkennung braucht Netz. Tipp ins Textfeld oder nutze das Mikrofon der Tastatur.', 'fehler');
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { gehalten = false; meldung('Das Mikrofon ist nicht erlaubt. Bitte in den Browser-Einstellungen freigeben.', 'fehler'); }
+    else if (ev.error === 'network') { gehalten = false; meldung('Spracherkennung braucht Netz. Tipp ins Textfeld oder nutze das Mikrofon der Tastatur.', 'fehler'); }
     else if (ev.error !== 'no-speech' && ev.error !== 'aborted') meldung('Spracherkennung: ' + ev.error, 'fehler');
   };
   erkennung.onend = () => {
+    abschnittUebernehmen();
+    el.eingabe.value = sprechBasis;
     erkennung = null;
-    el.sprechen.textContent = 'Sprechen';
-    el.sprechen.classList.remove('aktiv');
+    if (gehalten) {
+      try { erkennungStarten(); return; } catch (e) { gehalten = false; }
+    }
+    sprechKnopf(false);
   };
-  meldung('');
   erkennung.start();
-  el.sprechen.textContent = 'Stopp';
-  el.sprechen.classList.add('aktiv');
+}
+
+function sprechenStart(ev) {
+  if (ev) ev.preventDefault();
+  if (gehalten) return;
+  if (!Erkennung) {
+    meldung('Spracherkennung geht in diesem Browser nicht. Tipp ins Textfeld und nutze das Mikrofon auf der Handy-Tastatur.');
+    el.eingabe.focus();
+    return;
+  }
+  if (ev && ev.pointerId !== undefined && el.sprechen.setPointerCapture) {
+    try { el.sprechen.setPointerCapture(ev.pointerId); } catch (e) { /* egal */ }
+  }
+  gehalten = true;
+  gedruecktSeit = Date.now();
+  meldung('');
+  sprechKnopf(true);
+  if (!erkennung) {
+    sprechBasis = el.eingabe.value.trim();
+    abschnitt = '';
+    try { erkennungStarten(); } catch (e) { gehalten = false; sprechKnopf(false); }
+  }
+}
+
+function sprechenEnde(ev) {
+  if (ev) ev.preventDefault();
+  if (!gehalten) return;
+  gehalten = false;
+  if (Date.now() - gedruecktSeit < 400 && !abschnitt && !sprechBasis) {
+    meldung('Knopf gedrückt halten, solange du sprichst.');
+  }
+  if (erkennung) erkennung.stop(); // liefert den letzten Text noch nach, dann onend
+  else sprechKnopf(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -445,7 +489,13 @@ el.schliessen.addEventListener('click', () => el.dlg.close());
 // Start
 // ---------------------------------------------------------------------------
 el.senden.addEventListener('click', senden);
-el.sprechen.addEventListener('click', sprechen);
+el.sprechen.addEventListener('pointerdown', sprechenStart);
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => el.sprechen.addEventListener(t, sprechenEnde));
+el.sprechen.addEventListener('contextmenu', (ev) => ev.preventDefault());
+el.sprechen.addEventListener('keydown', (ev) => { if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) sprechenStart(ev); });
+el.sprechen.addEventListener('keyup', (ev) => { if (ev.key === ' ' || ev.key === 'Enter') sprechenEnde(ev); });
+window.addEventListener('blur', () => sprechenEnde());
+sprechKnopf(false);
 el.foto.addEventListener('click', () => el.fotoInput.click());
 el.fotoInput.addEventListener('change', fotoGewaehlt);
 el.fotoWeg.addEventListener('click', () => { zustand.bild = null; el.fotoVorschau.hidden = true; });

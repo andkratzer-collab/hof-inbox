@@ -46,6 +46,7 @@ button {
 button:disabled { opacity: 0.5; }
 button.haupt { background: var(--gruen); color: #fff; width: 100%; }
 button.zweit { background: #fff; color: var(--gruen); }
+#btn-sprechen { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 button.zweit.aktiv { background: var(--rot); border-color: var(--rot); color: #fff; }
 button.link { border: 0; background: none; color: var(--gruen); min-height: 3rem; text-decoration: underline; font-weight: 500; font-size: 1.05rem; }
 button.icon { background: none; border: 0; color: #fff; min-height: 3rem; min-width: 3rem; padding: 0; display: grid; place-items: center; }
