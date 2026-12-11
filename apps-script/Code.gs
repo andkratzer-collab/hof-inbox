@@ -16,6 +16,10 @@
  *   DRIVE_FOLDER_ID    – Ordner "Hof-Inbox" für Notizen
  *   LOG_SHEET_ID       – Tabelle "Hof-Inbox Log"
  *   CALENDAR_ID        – optional, sonst Standardkalender
+ *   NOTIZ_GMAIL        – optional; "aus" schaltet die Notiz-Kopie in Gmail ab
+ *                        (Standard: jede Notiz liegt zusätzlich als ungelesene
+ *                        Mail mit Label "Hof-Inbox" im Posteingang, braucht den
+ *                        erweiterten Dienst "Gmail API")
  *   EIGENE_ADRESSEN    – eigene Mailadressen, durch Komma getrennt; nur an
  *                        diese wird sofort gesendet (einrichten() trägt das
  *                        eigene Konto ein)
@@ -399,7 +403,82 @@ function notizAnlegen(akt, eingabe, bild, jetzt) {
 
   var datei = ordner.createFile(basis + '.md', md.join('\n'), 'text/markdown');
   ids.unshift(datei.getId());
-  return { id: ids.join(','), wann: '', text: 'Notiz abgelegt: ' + akt.titel + (bild ? ' (mit Foto)' : '') };
+
+  // Zusätzlich als Mail in den eigenen Posteingang legen (nichts wird gesendet).
+  var mailHinweis = '';
+  if (PropertiesService.getScriptProperties().getProperty('NOTIZ_GMAIL') !== 'aus') {
+    try {
+      ids.push('mail:' + notizAlsMail(akt, eingabe, bild, jetzt, basis));
+      mailHinweis = ', auch in Gmail';
+    } catch (err) {
+      console.error('Notiz-Mail fehlgeschlagen: ' + err);
+      mailHinweis = ' (Gmail-Ablage fehlgeschlagen)';
+    }
+  }
+  return { id: ids.join(','), wann: '', text: 'Notiz abgelegt: ' + akt.titel + (bild ? ' (mit Foto)' : '') + mailHinweis };
+}
+
+/**
+ * Legt die Notiz als ungelesene Mail mit Label "Hof-Inbox" direkt in den
+ * eigenen Posteingang (Gmail API messages.insert). Es wird nichts versendet,
+ * die Mail verlässt das Postfach nie. Braucht den erweiterten Dienst "Gmail API".
+ */
+function notizAlsMail(akt, eingabe, bild, jetzt, basis) {
+  var ich = Session.getEffectiveUser().getEmail();
+  var grenze = 'hofinbox' + Utilities.getUuid().replace(/-/g, '');
+  var b64 = function (s) { return Utilities.base64Encode(s, Utilities.Charset.UTF_8); };
+  var zeilen = function (s) { return s.replace(/(.{76})/g, '$1\r\n'); };
+
+  var text = [
+    akt.titel,
+    '',
+    'Kategorie: ' + akt.kategorie,
+    'Erfasst: ' + Utilities.formatDate(jetzt, ZONE, 'dd.MM.yyyy HH:mm'),
+    ''
+  ];
+  if (akt.beschreibung) text.push(akt.beschreibung, '');
+  text.push('Originaltext:', eingabe || '(nur Foto)', '', '-- abgelegt von der Hof-Inbox');
+
+  var teile = [
+    'From: "Hof-Inbox" <' + ich + '>',
+    'To: ' + ich,
+    'Subject: =?UTF-8?B?' + b64('Notiz: ' + akt.titel) + '?=',
+    'Date: ' + Utilities.formatDate(jetzt, ZONE, 'EEE, dd MMM yyyy HH:mm:ss Z'),
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="' + grenze + '"',
+    '',
+    '--' + grenze,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    zeilen(b64(text.join('\n')))
+  ];
+  if (bild) {
+    var endung = bild.media_type === 'image/png' ? 'png' : bild.media_type === 'image/webp' ? 'webp' : bild.media_type === 'image/gif' ? 'gif' : 'jpg';
+    teile.push(
+      '--' + grenze,
+      'Content-Type: ' + bild.media_type + '; name="foto.' + endung + '"',
+      'Content-Disposition: attachment; filename="foto.' + endung + '"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      zeilen(bild.data)
+    );
+  }
+  teile.push('--' + grenze + '--', '');
+
+  var roh = Utilities.base64EncodeWebSafe(Utilities.newBlob(teile.join('\r\n')).getBytes());
+  var msg = Gmail.Users.Messages.insert(
+    { raw: roh, labelIds: ['INBOX', 'UNREAD', notizLabelId()] },
+    'me', null, { internalDateSource: 'dateHeader' }
+  );
+  return msg.id;
+}
+
+function notizLabelId() {
+  var name = 'Hof-Inbox';
+  var label = (Gmail.Users.Labels.list('me').labels || []).filter(function (l) { return l.name === name; })[0];
+  if (!label) label = Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me');
+  return label.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -525,6 +604,11 @@ function rueckgaengig(body) {
   } else {
     var ordnerId = PropertiesService.getScriptProperties().getProperty('DRIVE_FOLDER_ID');
     id.split(',').forEach(function (fid) {
+      if (fid.indexOf('mail:') === 0) {
+        // Notiz-Mail in den Papierkorb (nicht endgültig löschen).
+        try { Gmail.Users.Messages.trash('me', fid.substring(5)); } catch (err) { /* schon weg */ }
+        return;
+      }
       try {
         var f = DriveApp.getFileById(fid);
         var imOrdner = false;

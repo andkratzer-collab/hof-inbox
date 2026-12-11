@@ -18,7 +18,8 @@ Aufbau: Handy-App (diese Seite, GitHub Pages) -> Google Apps Script (`apps-scrip
    Unter Limits ein Monatslimit setzen (z. B. 5 EUR).
 2. **Apps-Script-Projekt:** script.google.com -> Neues Projekt -> Namen "Hof-Inbox" geben.
    Den Inhalt von `apps-script/Code.gs` komplett in die Datei `Code.gs` einfügen (vorhandenen Text ersetzen), speichern.
-3. **Tasks einschalten:** Links bei "Dienste" auf das Plus -> "Google Tasks API" -> Hinzufügen.
+3. **Tasks und Gmail einschalten:** Links bei "Dienste" auf das Plus -> "Google Tasks API" -> Hinzufügen.
+   Dasselbe noch einmal mit "Gmail API" (dafür landet jede Notiz zusätzlich als Mail mit Label "Hof-Inbox" im Posteingang).
 4. **Einrichten ausführen:** Oben in der Funktionsauswahl `einrichten` wählen -> Ausführen.
    Google fragt nach Berechtigungen (Kalender, Tasks, Drive, Tabellen, Gmail, externe Verbindung): bestätigen.
    Das legt den Ordner "Hof-Inbox", die Tabelle "Hof-Inbox Log" und das App-Token an.
