@@ -411,8 +411,8 @@ function notizAnlegen(akt, eingabe, bild, jetzt) {
       ids.push('mail:' + notizAlsMail(akt, eingabe, bild, jetzt, basis));
       mailHinweis = ', auch in Gmail';
     } catch (err) {
-      console.error('Notiz-Mail fehlgeschlagen: ' + err);
-      mailHinweis = ' (Gmail-Ablage fehlgeschlagen)';
+      console.error('Notiz-Mail fehlgeschlagen: ' + (err && err.stack || err));
+      mailHinweis = ' (Gmail-Ablage fehlgeschlagen: ' + gmailFehlerText(err) + ')';
     }
   }
   return { id: ids.join(','), wann: '', text: 'Notiz abgelegt: ' + akt.titel + (bild ? ' (mit Foto)' : '') + mailHinweis };
@@ -467,11 +467,17 @@ function notizAlsMail(akt, eingabe, bild, jetzt, basis) {
   teile.push('--' + grenze + '--', '');
 
   var roh = Utilities.base64EncodeWebSafe(Utilities.newBlob(teile.join('\r\n')).getBytes());
-  var msg = Gmail.Users.Messages.insert(
-    { raw: roh, labelIds: ['INBOX', 'UNREAD', notizLabelId()] },
-    'me', null, { internalDateSource: 'dateHeader' }
-  );
+  if (typeof Gmail === 'undefined') throw new Error('GMAIL_DIENST_FEHLT');
+  var msg = Gmail.Users.Messages.insert({ raw: roh, labelIds: ['INBOX', 'UNREAD', notizLabelId()] }, 'me');
   return msg.id;
+}
+
+/** Kurzer, lesbarer Grund für die App – ohne Schlüssel oder Stacktrace. */
+function gmailFehlerText(err) {
+  var m = String(err && err.message || err || '');
+  if (m.indexOf('GMAIL_DIENST_FEHLT') >= 0 || /Gmail is not defined/i.test(m)) return 'Dienst "Gmail API" fehlt im Script';
+  if (/insufficient|scope|permission|berechtigung|authoriz/i.test(m)) return 'Gmail-Berechtigung fehlt, einrichten() ausführen und neue Version bereitstellen';
+  return m.replace(/[\r\n]+/g, ' ').substring(0, 120);
 }
 
 function notizLabelId() {
